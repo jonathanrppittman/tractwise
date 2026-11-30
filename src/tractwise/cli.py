@@ -57,6 +57,19 @@ def _figures(args: argparse.Namespace) -> None:
                  map_subject=args.subject)  # fmt: skip
 
 
+def _animate(args: argparse.Namespace) -> None:
+    from tractwise.viz.comet import CometConfig, animate
+
+    pred_file = args.predictions
+    if pred_file.is_dir():
+        pred_file = sorted(pred_file.glob("sub-*.npz"))[0]
+    cfg = CometConfig(
+        n_streamlines=args.n_streamlines, seconds=args.seconds,
+        size=tuple(args.size), seed=args.seed,
+    )  # fmt: skip
+    print(f"Saved {animate(pred_file, args.out, cfg)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tractwise", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -114,6 +127,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--root", type=Path, default=Path("data/tractoinferno"))
     p.add_argument("--subject", help="subject for the uncertainty map")
     p.set_defaults(func=_figures)
+
+    p = sub.add_parser("animate", help="comet animation of one subject")
+    p.add_argument(
+        "--predictions", type=Path, default=Path("outputs/predictions"),
+        help="a subject's prediction .npz, or a directory (first subject)",
+    )  # fmt: skip
+    p.add_argument("--out", type=Path, default=Path("outputs/results/comet.mp4"))
+    p.add_argument("--n-streamlines", type=int, default=4000)
+    p.add_argument("--seconds", type=float, default=12.0)
+    p.add_argument("--size", type=int, nargs=2, default=(1920, 1080))
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(func=_animate)
 
     args = parser.parse_args(argv)
     if args.command is None:

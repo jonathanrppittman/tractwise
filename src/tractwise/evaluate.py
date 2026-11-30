@@ -122,8 +122,9 @@ def evaluate(
 
     for key in UNCERTAINTY_KEYS:
         u = np.concatenate([p[key] for p in preds.values()]).astype(float)
-        deciles = np.quantile(u, np.linspace(0, 1, 11))
-        bins = np.clip(np.searchsorted(deciles, u, side="right") - 1, 0, 9)
+        # Rank-based deciles: equal-sized bins even when uncertainty has ties.
+        rank = np.argsort(np.argsort(u, kind="stable"), kind="stable")
+        bins = rank * 10 // len(u)
         results["uncertainty"][key] = {
             "error_auroc": auroc(u, ~correct),
             "rejection_curve": rejection_curve(u, correct),
