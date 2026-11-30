@@ -23,7 +23,7 @@ from tractwise.viz.render import offscreen_manager, render_frame, set_view
 
 @dataclass
 class CometConfig:
-    n_streamlines: int = 4000
+    n_streamlines: int = 8000
     other_fraction: float = 0.1  # share of the sample drawn from "other"
     upsample: int = 4
     size: tuple[int, int] = (1920, 1080)
@@ -33,9 +33,9 @@ class CometConfig:
     tail: float = 20.0  # mm
     gap: float = 60.0  # mm between laps
     turns: float = 0.5  # turntable revolutions over the clip
-    zoom: float = 1.3
+    zoom: float = 1.7
     flicker_hz: float = 3.0
-    base_dim: float = 0.14
+    base_dim: float = 0.25
     seed: int = 0
 
 

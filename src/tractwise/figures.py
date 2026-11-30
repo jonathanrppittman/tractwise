@@ -158,7 +158,7 @@ def fig_crossing(groups: dict, out: Path, key: str = "entropy") -> dict:
     ax.set_xticks([1, 2, 3], ["1", "2", "3+"])
     ax.set(xlabel="Fiber populations in voxel (fODF peaks)",
            ylabel=f"Voxel mean {LABELS[key].lower()}",
-           title="Uncertainty is higher where fibers cross")  # fmt: skip
+           title="Uncertainty vs. number of fiber populations")  # fmt: skip
     ax.grid(alpha=0.3, axis="y")
     fig.tight_layout()
     fig.savefig(out, dpi=200)

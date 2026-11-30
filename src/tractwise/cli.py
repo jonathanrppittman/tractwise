@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         help="a subject's prediction .npz, or a directory (first subject)",
     )  # fmt: skip
     p.add_argument("--out", type=Path, default=Path("outputs/results/comet.mp4"))
-    p.add_argument("--n-streamlines", type=int, default=4000)
+    p.add_argument("--n-streamlines", type=int, default=8000)
     p.add_argument("--seconds", type=float, default=12.0)
     p.add_argument("--size", type=int, nargs=2, default=(1920, 1080))
     p.add_argument("--seed", type=int, default=0)
