@@ -1,0 +1,25 @@
+# Single PointNet ensemble member. Override the seed per member:
+#   tractwise train --config configs/pointnet.yaml --seed 3 --out runs/pointnet/seed3
+cache: data/cache
+seed: 0
+epochs: 25
+batch_size: 1024
+lr: 0.001
+weight_decay: 0.0001
+label_smoothing: 0.05
+# Class weights proportional to 1 / count**power (0 = unweighted).
+class_weight_power: 0.5
+model:
+  widths: [64, 128, 256, 512]
+  head: [512, 256]
+  dropout: 0.3
+augment:
+  rotate_deg: 10.0   # max rotation about each axis
+  scale: 0.1         # isotropic scale in [1 - s, 1 + s]
+  translate_mm: 5.0
+  jitter_mm: 0.5
+# Predictions on a fixed validation subject are saved every epoch
+# (for a "chaos to order" training video).
+epoch_dump:
+  split: validset
+  max_streamlines: 5000

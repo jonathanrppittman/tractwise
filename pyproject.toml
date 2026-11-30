@@ -9,8 +9,12 @@ dependencies = [
     "fury>=2.1.0",
     "imageio>=2.38.1",
     "imageio-ffmpeg>=0.8.1",
+    "matplotlib>=3.11.2",
     "nibabel>=5.5.0",
     "numpy>=2.5.4",
+    "pyyaml>=6.0.4",
+    "tensorboard>=2.21.0",
+    "torch>=2.15.0",
 ]
 
 [project.scripts]

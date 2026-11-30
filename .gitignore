@@ -17,3 +17,4 @@ data/
 *.tck
 *.mp4
 *.gif
+runs/
