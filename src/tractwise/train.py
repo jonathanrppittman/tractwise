@@ -2,6 +2,7 @@
 
 import json
 import math
+import random
 import time
 from pathlib import Path
 
@@ -31,8 +32,11 @@ def build_model(cfg: dict) -> PointNetClassifier:
 
 
 def seed_everything(seed: int) -> torch.Generator:
+    random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
     return torch.Generator(device="cpu").manual_seed(seed)
 
 
