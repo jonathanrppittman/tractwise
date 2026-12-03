@@ -96,6 +96,10 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     weights = 1.0 / np.maximum(counts, 1) ** cfg["class_weight_power"]
     weights = torch.as_tensor(weights / weights[counts > 0].mean(), device=device)
     print(f"train {len(y_train)} / val {len(val_data['labels'])} streamlines")
+    cache_cfg_file = Path(cfg["cache"]) / "config.json"
+    cache_cfg = (
+        json.loads(cache_cfg_file.read_text()) if cache_cfg_file.exists() else None
+    )
 
     # Fixed subset of one subject of the dump split, predicted after every epoch.
     dump_split = cfg["epoch_dump"]["split"]
@@ -166,7 +170,12 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
         for key in ("train_loss", "val_macro_f1", "val_acc"):
             writer.add_scalar(key, rec[key], epoch)
         print(json.dumps(rec), flush=True)
-        state = {"model": model.state_dict(), "config": cfg, "epoch": epoch}
+        state = {
+            "model": model.state_dict(),
+            "config": cfg,
+            "cache_config": cache_cfg,
+            "epoch": epoch,
+        }
         torch.save(state, out_dir / "last.pt")
         if val_f1 > best:
             best = val_f1
@@ -177,8 +186,11 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     return {"best_val_macro_f1": best, "out_dir": str(out_dir)}
 
 
-def load_model(path: Path, device) -> PointNetClassifier:
-    state = torch.load(path, map_location=device, weights_only=False)
+def load_state(path: Path, device) -> dict:
+    return torch.load(path, map_location=device, weights_only=False)
+
+
+def model_from_state(state: dict, device) -> PointNetClassifier:
     model = build_model(state["config"]).to(device)
     model.load_state_dict(state["model"])
     return model.eval()
