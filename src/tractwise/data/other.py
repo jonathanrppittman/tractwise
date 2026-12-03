@@ -98,7 +98,7 @@ def select_other(
     for sls in bundles.values():
         take = rng.choice(len(sls), min(ref_per_bundle, len(sls)), replace=False)
         refs.append(resample([sls[i] for i in take], n_points))
-    reference = np.concatenate(refs)
+    reference = np.concatenate(refs) if refs else resample([], n_points)
     query = resample(tracked, n_points)
     dist, _ = mdf_min(query, reference, device=device, chunk=256)
     keep = dist > min_distance
