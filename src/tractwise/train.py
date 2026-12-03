@@ -87,15 +87,19 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     weights = torch.as_tensor(weights / weights[counts > 0].mean(), device=device)
     print(f"train {len(y_train)} / val {len(val_data['labels'])} streamlines")
 
-    # Fixed subset of one validation subject, predicted after every epoch.
-    dump_mask = val_data["subject"] == 0
+    # Fixed subset of one subject of the dump split, predicted after every epoch.
+    dump_split = cfg["epoch_dump"]["split"]
+    dump_data = (
+        val_data if dump_split == "validset" else load_split(cfg["cache"], dump_split)
+    )
+    dump_mask = dump_data["subject"] == 0
     dump_idx = np.flatnonzero(dump_mask)[: cfg["epoch_dump"]["max_streamlines"]]
     np.savez(
         out_dir / "epoch_dump_inputs.npz",
-        points=val_data["points"][dump_idx],
-        labels=val_data["labels"][dump_idx],
-        center=val_data["centers"][0],
-        subject=val_data["subjects"][0],
+        points=dump_data["points"][dump_idx],
+        labels=dump_data["labels"][dump_idx],
+        center=dump_data["centers"][0],
+        subject=dump_data["subjects"][0],
     )
 
     model = build_model(cfg).to(device)
@@ -134,7 +138,11 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
         val_pred = val_logits.argmax(1).cpu().numpy()
         val_f1 = macro_f1(val_data["labels"], val_pred, NUM_CLASSES)
         val_acc = float((val_pred == val_data["labels"]).mean())
-        dump_probs = val_logits[dump_idx].softmax(1).cpu().numpy()
+        if dump_split == "validset":
+            dump_logits = val_logits[dump_idx]
+        else:
+            dump_logits = predict_logits(model, dump_data["points"][dump_idx], device)
+        dump_probs = dump_logits.softmax(1).cpu().numpy()
         np.save(out_dir / f"epoch_dump_{epoch:03d}.npy", dump_probs.astype(np.float16))
 
         rec = {
