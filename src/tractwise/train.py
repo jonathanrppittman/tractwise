@@ -36,6 +36,12 @@ def seed_everything(seed: int) -> torch.Generator:
     return torch.Generator(device="cpu").manual_seed(seed)
 
 
+def num_steps(n: int, batch_size: int) -> int:
+    """Batches per epoch, dropping a trailing batch of one (BatchNorm needs >1)."""
+    steps, rest = divmod(n, batch_size)
+    return steps + (rest > 1)
+
+
 def augment(points: torch.Tensor, aug: dict, gen: torch.Generator) -> torch.Tensor:
     """Random small rotation, isotropic scale, translation and point jitter."""
     b, dev = points.shape[0], points.device
@@ -106,7 +112,7 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     opt = torch.optim.AdamW(
         model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"]
     )
-    steps_per_epoch = math.ceil(len(y_train) / cfg["batch_size"])
+    steps_per_epoch = num_steps(len(y_train), cfg["batch_size"])
     sched = torch.optim.lr_scheduler.OneCycleLR(
         opt, max_lr=cfg["lr"], total_steps=cfg["epochs"] * steps_per_epoch
     )
