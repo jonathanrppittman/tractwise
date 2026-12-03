@@ -46,7 +46,8 @@ def _evaluate(args: argparse.Namespace) -> None:
     from tractwise.evaluate import evaluate
 
     rb_dir = args.recobundles if args.recobundles.is_dir() else None
-    evaluate(args.predictions, args.out, rb_dir=rb_dir, data_root=args.root)
+    evaluate(args.predictions, args.out, rb_dir=rb_dir, data_root=args.root,
+             split=args.split)  # fmt: skip
     print((args.out / "tables.md").read_text())
 
 
@@ -107,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--recobundles", type=Path, default=Path("outputs/recobundles"))
     p.add_argument("--out", type=Path, default=Path("outputs/results"))
     p.add_argument("--root", type=Path, default=Path("data/tractoinferno"))
+    p.add_argument("--split", default="testset", help="split the predictions are on")
     p.set_defaults(func=_evaluate)
 
     p = sub.add_parser("figures", help="calibration, uncertainty and map figures")
