@@ -79,7 +79,7 @@ def main():
     ys = 0.95 + 0.38 * np.sin(np.pi * t)
     ax.plot(xs, ys, color="#C9CED8", lw=1.5, zorder=1)
     c = np.abs(t - 0.5) * 2
-    for xi, yi, ci in zip(xs, ys, c):
+    for xi, yi, ci in zip(xs, ys, c, strict=True):
         col = tuple(
             np.array(plt.matplotlib.colors.to_rgb(AMBER)) * (1 - ci)
             + np.array(plt.matplotlib.colors.to_rgb(BLUE)) * ci
