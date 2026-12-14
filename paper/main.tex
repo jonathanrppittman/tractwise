@@ -20,7 +20,7 @@
 \maketitle
 
 \begin{abstract}
-Bundle segmentation labels every tractography streamline but gives no indication of which labels to trust. We train a deep ensemble of five flip-invariant PointNets to label streamlines as one of 30 TractoInferno bundles or an ``other'' class that we generate ourselves. On all 28 official test subjects (1.82M streamlines) the ensemble reaches 0.891 accuracy and 0.899 macro-F1. Its predictive entropy separates wrong from correct labels with an AUROC of 0.84, and setting aside the 20\% most uncertain streamlines raises accuracy on the rest to 0.957. In a shared label space it outperforms RecoBundles (macro-F1 0.907 vs.\ 0.727), partly because of differing bundle definitions. Contrary to our hypothesis, uncertainty does not rise in crossing-fiber voxels. It concentrates where bundle definitions overlap, in the corticofugal tracts and between corpus callosum segments, where eight neighboring bundle pairs cause 89\% of all errors. All code is released as an open-source, tested Python package.
+Bundle segmentation labels every tractography streamline but does not say which labels to trust. We train a deep ensemble of five flip-invariant PointNets to label streamlines as one of 30 TractoInferno bundles or a self-generated ``other'' class. On all 28 official test subjects (1.82M streamlines) the ensemble reaches 0.891 accuracy and 0.899 macro-F1. Its predictive entropy separates wrong from correct labels with an AUROC of 0.84, and the simpler score 1~$-$~max probability does better (AUROC 0.87; accuracy 0.964 after setting aside the 20\% least certain streamlines). A single member comes within 0.006 AUROC of the ensemble, so most of this signal does not require ensembling. The ensemble outperforms RecoBundles (macro-F1 0.907 vs.\ 0.727), partly because of differing bundle definitions. Contrary to our hypothesis, uncertainty does not rise in crossing-fiber voxels; it concentrates where bundle definitions overlap, in the corticofugal tracts and between corpus callosum segments, where eight neighboring bundle pairs cause 89\% of all errors. Code is released as an open-source Python package.
 
 \keywords{Tractography \and Bundle segmentation \and Uncertainty estimation \and Deep ensembles \and Point clouds}
 \end{abstract}
@@ -28,23 +28,23 @@ Bundle segmentation labels every tractography streamline but gives no indication
 %% ---------------------------------------------------------------------------
 \section{Introduction}
 
-Bundle segmentation assigns each streamline of a whole-brain tractogram to a named white matter pathway. It is the entry point for tract-specific analyses such as along-tract microstructure profiles, presurgical planning and group comparisons. Atlas-based methods such as RecoBundles~\cite{garyfallidis2018recobundles} register a subject to a model atlas and recognize bundles by streamline shape. Learned methods map streamline geometry or image features directly to labels, using voxel-wise segmentation networks~\cite{wasserthal2018tractseg}, streamline classifiers~\cite{berto2021classifyber,zhang2020deepwma} or point-cloud networks~\cite{xue2023tractcloud}.
+Bundle segmentation assigns each streamline of a whole-brain tractogram to a named white matter pathway. It underlies tract-specific analyses, presurgical planning and group studies. Atlas-based methods such as RecoBundles~\cite{garyfallidis2018recobundles} register a subject to a model atlas and recognize bundles by streamline shape. Learned methods map streamline geometry or image features directly to labels, using voxel-wise segmentation networks~\cite{wasserthal2018tractseg}, streamline classifiers~\cite{berto2021classifyber,zhang2020deepwma} or point-cloud networks~\cite{xue2023tractcloud}.
 
 Whatever the method, the user receives one label per streamline and no indication of how reliable it is. A streamline on the boundary between two bundles is labeled as firmly as one at a bundle's core. Bundle definitions themselves vary between experts~\cite{schilling2021dissection}, so these boundary streamlines are the ones analyses are most sensitive to.
 
-Deep ensembles~\cite{lakshminarayanan2017ensembles} offer a simple, well-calibrated route to predictive uncertainty: train several independently seeded networks and measure the spread of their predictions. We apply this idea to streamline classification and ask three questions. (1)~Can a small point-cloud network label TractoInferno~\cite{poulin2022tractoinferno} bundles accurately, and how does it compare with RecoBundles? (2)~Does ensemble uncertainty identify the streamlines the model gets wrong? (3)~Where in the brain is the model uncertain? We hypothesized crossing-fiber regions, where local diffusion models are least reliable~\cite{jeurissen2013crossing}.
+Deep ensembles~\cite{lakshminarayanan2017ensembles} give predictive uncertainty simply: train several independently seeded networks and measure the spread of their predictions. We ask three questions. (1)~Can a small point-cloud network label TractoInferno~\cite{poulin2022tractoinferno} bundles accurately, and how does it compare with RecoBundles? (2)~Does ensemble uncertainty identify the streamlines the model gets wrong? (3)~Where in the brain is the model uncertain? We hypothesized crossing-fiber regions, where local diffusion models are least reliable~\cite{jeurissen2013crossing}.
 
-Our contributions are: (i)~a flip-invariant PointNet ensemble for 30 bundles plus a self-generated ``other'' class; (ii)~an evaluation of three uncertainty measures as error detectors, with calibration and voxel-wise uncertainty maps; (iii)~a RecoBundles comparison in a shared label space with its caveats stated; (iv)~a negative result on the crossing-fiber hypothesis together with an alternative explanation; and (v)~\texttt{tractwise}, an installable, tested and continuously integrated open-source package that reproduces every result.
+Our contributions are: (i)~a flip-invariant PointNet ensemble for 30 bundles plus a self-generated ``other'' class; (ii)~an evaluation of four uncertainty scores as error detectors, against single-member baselines and with per-subject variability; (iii)~a RecoBundles comparison in a shared label space with its caveats stated; (iv)~a negative result on the crossing-fiber hypothesis together with an alternative explanation; and (v)~\texttt{tractwise}, an installable, tested and continuously integrated open-source package that reproduces every result.
 
 %% ---------------------------------------------------------------------------
 \section{Data}
 
 \textbf{TractoInferno.} TractoInferno~\cite{poulin2022tractoinferno} (OpenNeuro ds003900, CC0) provides 284 subjects with an official train/validation/test split and 30 bundles curated by the RBX-flow pipeline, in native space at 1\,mm. Under a one-week compute and disk budget we used the first 40 training and 10 validation subjects, and all 28 test subjects so that test results remain comparable with other work. This gives 1.94M training, 0.47M validation and 1.82M test streamlines, of which 400k, 100k and 420k are ``other'' (below).
 
-\textbf{Preprocessing.} Each streamline is resampled to 32 equidistant points and translated so that the subject's white-matter-mask centroid lies at the origin, which removes gross head position while preserving native scale. For training and validation, each bundle is capped at 2,000 streamlines per subject to reduce class imbalance. For testing, we draw an unbiased random sample of 50,000 bundle streamlines per subject, so test support follows true bundle sizes.
+\textbf{Preprocessing.} Each streamline is resampled to 32 equidistant points and centered on the subject's white-matter-mask centroid, preserving native scale. For training and validation, each bundle is capped at 2,000 streamlines per subject to reduce class imbalance. For testing, we draw an unbiased random sample of 50,000 bundle streamlines per subject, so test support follows true bundle sizes.
 
 
-\textbf{The ``other'' class.} A practical classifier must reject streamlines that belong to no curated bundle, but TractoInferno ships only the curated bundles, not whole-brain tractograms. We therefore generate a reject class. For each subject we run deterministic EuDX tracking in DIPY~\cite{garyfallidis2014dipy} on the provided fODF peaks (50,000 seeds, 0.5\,mm steps), keeping streamlines 20--250\,mm long. For each tracked streamline we compute, on the GPU, its smallest minimum average direct-flip (MDF) distance~\cite{garyfallidis2012quickbundles}, which is invariant to streamline orientation, to 3,000 reference streamlines from every curated bundle. A streamline farther than 8\,mm from all of them is labeled ``other''. We keep up to 10,000 such streamlines per training subject and 15,000 per test subject. This definition is ours rather than TractoInferno's, and we return to its implications in Sect.~\ref{sec:discussion}.
+\textbf{The ``other'' class.} A practical classifier must reject streamlines outside every curated bundle, but TractoInferno ships no whole-brain tractograms, so we generate a reject class. For each subject we run deterministic EuDX tracking in DIPY~\cite{garyfallidis2014dipy} on the provided fODF peaks (50,000 seeds, 0.5\,mm steps), keeping streamlines 20--250\,mm long. For each tracked streamline we compute, on the GPU, its smallest minimum average direct-flip (MDF) distance~\cite{garyfallidis2012quickbundles}, which is invariant to streamline orientation, to 3,000 reference streamlines from every curated bundle. A streamline farther than 8\,mm from all of them is labeled ``other''. We keep up to 10,000 such streamlines per training subject and 15,000 per test subject. Sect.~\ref{sec:discussion} discusses this definition.
 
 %% ---------------------------------------------------------------------------
 \section{Methods}
@@ -52,7 +52,7 @@ Our contributions are: (i)~a flip-invariant PointNet ensemble for 30 bundles plu
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/overview.pdf}
-\caption{Method overview. Each streamline is a set of 32 points with coordinates and a reversal-invariant position feature $|t-0.5|$. Five PointNets that differ only in random seed produce softmax outputs over 31 classes; their mean gives the label and three uncertainty scores.}
+\caption{Method overview. Each streamline is a set of 32 points with coordinates and a reversal-invariant position feature $|t-0.5|$. Five PointNets that differ only in random seed produce softmax outputs over 31 classes; their mean gives the label and the uncertainty scores.}
 \label{fig:overview}
 \end{figure}
 
@@ -66,35 +66,36 @@ Each member is trained with AdamW (learning rate $10^{-3}$, weight decay $10^{-4
 
 \subsection{Deep ensemble and uncertainty measures}
 
-The $M=5$ members differ only in random seed (initialization, batch order and augmentation). Let $p_m \in \Delta^{30}$ be member $m$'s softmax output for a streamline and $\bar p = \frac{1}{M}\sum_m p_m$. The ensemble predicts $\hat y = \arg\max_c \bar p_c$, and we compute three uncertainty scores:
+The $M=5$ members differ only in random seed (initialization, batch order and augmentation). Let $p_m \in \Delta^{30}$ be member $m$'s softmax output for a streamline and $\bar p = \frac{1}{M}\sum_m p_m$. The ensemble predicts $\hat y = \arg\max_c \bar p_c$, and we compute four uncertainty scores:
 \begin{align}
 \text{Predictive entropy:}\quad & \Hent[\bar p] = -\textstyle\sum_c \bar p_c \log \bar p_c, \\
 \text{Mutual information:}\quad & \mathrm{MI} = \Hent[\bar p] - \tfrac{1}{M}\textstyle\sum_m \Hent[p_m], \\
-\text{Disagreement:}\quad & D = \tfrac{1}{M}\textstyle\sum_m \mathbb{1}\left[\arg\max_c p_{m,c} \neq \hat y\right].
+\text{Disagreement:}\quad & D = \tfrac{1}{M}\textstyle\sum_m \mathbb{1}\left[\arg\max_c p_{m,c} \neq \hat y\right], \\
+\text{Max probability:}\quad & U = 1 - \textstyle\max_c \bar p_c.
 \end{align}
-Entropy measures total uncertainty. Mutual information isolates the component due to members disagreeing, commonly interpreted as epistemic uncertainty~\cite{kendall2017uncertainties}. Disagreement is the fraction of members whose vote differs from the ensemble's.
+Entropy measures total uncertainty. Mutual information isolates the component due to members disagreeing, commonly interpreted as epistemic uncertainty~\cite{kendall2017uncertainties}. Disagreement is the fraction of dissenting votes and takes only six values. $U$ is the standard softmax baseline. As single-model baselines, we also compute the entropy and $1-\max_c p_{m,c}$ of each member alone, as detectors of that member's own errors.
 
 \subsection{RecoBundles baseline}
 
-We ran RecoBundles~\cite{garyfallidis2018recobundles} from DIPY on the same 1.82M test streamlines. Each subject's streamlines are registered to the 80-bundle HCP842 atlas~\cite{yeh2018atlas} with whole-brain streamline linear registration (SLR). Each atlas bundle is then recognized with DIPY's standard parameters (model clustering threshold 0.1\,mm, reduction threshold 15\,mm, pruning threshold 7\,mm, local SLR, clusters larger than 20 streamlines). When several atlas bundles claim a streamline, the closest model bundle by MDF wins; unclaimed streamlines are ``other''.
+We ran RecoBundles~\cite{garyfallidis2018recobundles} from DIPY on the same 1.82M test streamlines. Each subject's streamlines are registered to the 80-bundle HCP842 atlas~\cite{yeh2018atlas} with whole-brain streamline linear registration (SLR). Each atlas bundle is then recognized with DIPY's standard parameters (reduction 15\,mm, pruning 7\,mm, local SLR). When several atlas bundles claim a streamline, the closest model bundle by MDF wins; unclaimed streamlines are ``other''.
 
 Because the two label sets differ, both methods are scored in a shared space. TractoInferno's CC\_Fr\_2, CC\_Pr\_Po and CC\_Pa merge into the atlas's CCMid; CC\_Fr\_1 maps to the forceps minor and CC\_Oc to the forceps major. Nearest-equivalent pairs are PYT$\to$CST, POPT$\to$PPT, OR\_ML$\to$OR and CG$\to$C. FAT is dropped because the atlas has no equivalent. The resulting space has 27 classes (26 bundles and ``other'') and 1,727,966 test streamlines.
 
 \subsection{Evaluation}
 
-We report accuracy, per-bundle precision, recall and F1, and macro-F1. Voxel overlap is the Dice coefficient between predicted and reference bundle density masks, computed per subject and averaged. Calibration is assessed with the expected calibration error (ECE, 15 equal-width bins) and a reliability diagram~\cite{guo2017calibration}. Each uncertainty score is evaluated as an error detector by the AUROC for separating wrong from correct predictions, by accuracy on the retained streamlines after rejecting the most uncertain fraction, and by error rate per uncertainty decile. For the spatial analysis, each voxel receives the mean entropy of the streamlines passing through it, which we compare against the number of fODF peaks above 25\% of the voxel's largest peak (1, 2, or 3+ fiber populations).
+We report accuracy, per-bundle precision, recall and F1, and macro-F1. Voxel overlap is the Dice coefficient between predicted and reference bundle density masks, computed per subject and averaged. Calibration is assessed with the expected calibration error (ECE, 15 equal-width bins) and a reliability diagram~\cite{guo2017calibration}. Each uncertainty score is evaluated as an error detector by the AUROC for separating wrong from correct predictions, by accuracy on the retained streamlines after rejecting the most uncertain fraction, and by error rate per uncertainty decile. Metrics are pooled over streamlines; to show variability we also report the mean $\pm$ SD over the 28 test subjects and compare scores with paired Wilcoxon signed-rank tests across subjects. For the spatial analysis, each voxel receives the mean entropy of the streamlines passing through it, which we group by the number of fODF peaks above 25\% of the voxel's largest peak (1, 2, or 3+ fiber populations).
 
 %% ---------------------------------------------------------------------------
 \section{Results}
 
-\subsection{Classification accuracy}
+\subsection{Classification accuracy}\label{sec:classification}
 
-On the 28 official test subjects, the ensemble labels 89.1\% of test streamlines correctly (macro-F1 0.899, Table~\ref{tab:members}). The five members are nearly interchangeable (accuracy 0.884--0.892), and the ensemble matches the best member rather than exceeding it.
+On the 28 official test subjects, the ensemble labels 89.1\% of test streamlines correctly (macro-F1 0.899, Table~\ref{tab:members}); per subject, accuracy is $0.891 \pm 0.036$ (range 0.833--0.953). The five members are nearly interchangeable (accuracy 0.884--0.892), and the ensemble matches the best member rather than exceeding it.
 
 \begin{table}[t]
 \centering
 \small
-\caption{Test-set classification (31 classes, 1.82M streamlines) and error detection by each uncertainty score. Accuracy is on the streamlines retained after rejecting the most uncertain 10\% or 20\%.}
+\caption{Left: test-set classification (31 classes, 1.82M streamlines). Right: error detection, as AUROC and as accuracy on the streamlines retained after rejecting the most uncertain 10\% or 20\% (0.891 with no rejection). Member rows: one network's own score for its own errors, mean $\pm$ SD over five members.}
 \label{tab:members}
 \begin{minipage}[t]{0.40\textwidth}
 \centering
@@ -103,11 +104,11 @@ On the 28 official test subjects, the ensemble labels 89.1\% of test streamlines
 Model & Acc. & Macro-F1 \\
 \hline
 Ensemble ($M{=}5$) & 0.891 & 0.899 \\
-Member, seed 0 & 0.892 & 0.900 \\
-Member, seed 1 & 0.884 & 0.892 \\
-Member, seed 2 & 0.890 & 0.897 \\
-Member, seed 3 & 0.885 & 0.893 \\
-Member, seed 4 & 0.886 & 0.895 \\
+Seed 0 & 0.892 & 0.900 \\
+Seed 1 & 0.884 & 0.892 \\
+Seed 2 & 0.890 & 0.897 \\
+Seed 3 & 0.885 & 0.893 \\
+Seed 4 & 0.886 & 0.895 \\
 \hline
 \end{tabular}
 \end{minipage}\hfill
@@ -118,11 +119,14 @@ Member, seed 4 & 0.886 & 0.895 \\
 \hline
 Score & AUROC & @10\% & @20\% \\
 \hline
-Entropy & \textbf{0.841} & 0.917 & \textbf{0.957} \\
+Entropy & 0.841 & 0.917 & 0.957 \\
 Mutual info. & 0.785 & 0.906 & 0.922 \\
-Disagreement & 0.647 & \textbf{0.923} & 0.926 \\
+Disagreement & 0.647 & 0.923 & 0.926 \\
+1 $-$ max prob. & \textbf{0.874} & \textbf{0.929} & \textbf{0.964} \\
 \hline
-\multicolumn{4}{l}{\footnotesize No rejection: accuracy 0.891.}
+Member entropy & .836$\pm$.006 & .916 & .954 \\
+Member 1 $-$ max & .869$\pm$.005 & .926 & .962 \\
+\hline
 \end{tabular}
 \end{minipage}
 \end{table}
@@ -131,47 +135,49 @@ Errors are concentrated between neighboring bundles. Eight pairs of adjacent bun
 
 \subsection{Uncertainty as an error detector}
 
-Predictive entropy separates wrong from correct predictions with AUROC 0.841, ahead of mutual information (0.785) and disagreement (0.647) (Table~\ref{tab:members}). Mean entropy is 0.998 on errors and 0.640 on correct predictions. Rejecting by entropy raises accuracy fastest (Fig.~\ref{fig:rejection}, left): from 0.891 with no rejection to 0.957 at 20\% rejected, leveling off near 0.975 beyond 25\%. Mutual information catches up only past 40\%, and disagreement saturates early because with five voters it takes only a handful of distinct values. By entropy decile (Fig.~\ref{fig:rejection}, right), the four most certain deciles have error rates below 2\% and the three most uncertain have 17\%, 40\% and 34\%. The middle is not perfectly monotonic: decile 5 (7.2\%) exceeds deciles 6 and 7.
+Among the ensemble scores, 1~$-$~max probability is the best error detector (AUROC 0.874), followed by entropy (0.841), mutual information (0.785) and disagreement (0.647) (Table~\ref{tab:members}). The ranking holds per subject: max probability beats entropy in 28 of 28 subjects ($0.871 \pm 0.026$ vs.\ $0.839 \pm 0.031$) and entropy beats mutual information in 27 of 28 ($0.786 \pm 0.055$; both Wilcoxon $p < 10^{-7}$). Rejecting by max probability raises accuracy from 0.891 to 0.964 at 20\% and about 0.985 at 30--40\% (Fig.~\ref{fig:rejection}, left); entropy levels off near 0.975. Mutual information rises slowly but overtakes both after about 40\%, reaching 0.988 at 50\%, so it best ranks the least ambiguous half of the data. Disagreement saturates early.
+
+\textbf{A single member does almost as well:} its own max probability detects its errors with AUROC $0.869 \pm 0.005$ and 0.962 accuracy at 20\% rejection, against 0.874 and 0.964 for the ensemble. By decile (Fig.~\ref{fig:rejection}, right), the four most certain entropy deciles have error rates below 2\% and the three least certain 17\%, 40\% and 34\%; entropy is not monotonic (decile 5 exceeds 6 and 7, decile 10 is below 9), whereas max probability rises through the top three (18\%, 35\%, 45\%).
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.9\textwidth]{figures/uncertainty_vs_error.png}
-\caption{Uncertainty as an error detector on the test set. Left: accuracy on retained streamlines as the most uncertain are rejected. Right: error rate per uncertainty decile (1 = most certain).}
+\includegraphics[width=0.82\textwidth]{figures/uncertainty_vs_error.png}
+\caption{Uncertainty as an error detector on the test set. Left: accuracy on retained streamlines as the most uncertain are rejected. Right: error rate per uncertainty decile (1 = most certain); disagreement is omitted because its six values make deciles mostly ties.}
 \label{fig:rejection}
 \end{figure}
 
 \subsection{Calibration}
 
-The ECE is 0.059, and the ensemble is \emph{under}-confident: in most bins accuracy exceeds confidence (Fig.~\ref{fig:map}, right), likely because of label smoothing. This affects calibration but not the uncertainty ranking that error detection relies on.
+The ECE is 0.059 and the ensemble is \emph{under}-confident: mean confidence 0.832 against 0.891 accuracy (Fig.~\ref{fig:map}, right). The members are already under-confident (ECE $0.053 \pm 0.006$), consistent with label smoothing, and averaging widens the gap slightly, as ensembling is known to do. Neither affects the ranking that error detection uses.
 
 \subsection{Where the ensemble is uncertain}
 
-Voxel-wise entropy maps (Fig.~\ref{fig:map}, left) are brightest in the internal capsule and brainstem and along the borders between callosal segments. By reference bundle, mean entropy is highest for PYT (1.11 right, 1.04 left) and POPT (0.98 left, 0.96 right), compared with 0.68 overall. These are the same regions and bundles in which the errors of Sect.~4.1 concentrate.
+Voxel-wise entropy maps (Fig.~\ref{fig:map}, left) are brightest in the internal capsule and brainstem and along the borders between callosal segments. By reference bundle, mean entropy is highest for PYT (1.11 right, 1.04 left) and POPT (0.98 left, 0.96 right), compared with 0.68 overall. These are the same regions and bundles in which the errors of Sect.~\ref{sec:classification} concentrate. The pattern is consistent across subjects: the highest-entropy bundle is a corticofugal tract in 26 of 28 subjects (PYT in 21) and a callosal segment in the other two. The subject shown is less uncertain than most (mean entropy 0.623, 5th lowest of 28; accuracy 0.922).
 
 \begin{figure}[t]
 \centering
-\begin{minipage}[c]{0.70\textwidth}
+\begin{minipage}[c]{0.66\textwidth}
 \includegraphics[width=\textwidth]{figures/uncertainty_map_sub-1281.png}
 \end{minipage}\hfill
-\begin{minipage}[c]{0.28\textwidth}
+\begin{minipage}[c]{0.32\textwidth}
 \includegraphics[width=\textwidth]{figures/reliability.png}
 \end{minipage}
 \caption{Left: mean predictive entropy of the streamlines passing through each voxel, on FA, for test subject sub-1281. Uncertainty is highest in the internal capsule and brainstem, where PYT, FPT and POPT run side by side, and at callosal segment borders. Right: reliability diagram (15 bins); bars above the diagonal indicate under-confidence.}
 \label{fig:map}
 \end{figure}
 
-\textbf{The crossing-fiber hypothesis was not supported.} Across all 28 test subjects, mean voxel entropy barely changes with the number of fiber populations and even drifts slightly downward (Table~\ref{tab:crossing}, left).
+\textbf{The crossing-fiber hypothesis was not supported.} Pooled over subjects, mean voxel entropy is 0.671, 0.661 and 0.648 in voxels with 1, 2 and 3+ fiber populations (3.46M, 1.91M and 0.62M voxels). Per subject it is slightly \emph{lower} in 3+-population voxels than in single-population voxels in 22 of 28 subjects (mean difference $-0.024 \pm 0.046$, Wilcoxon $p = 0.002$), a small effect in the opposite direction from the hypothesis.
 
 \subsection{Comparison with RecoBundles}
 
-In the shared 27-class space, the ensemble reaches accuracy 0.925 and macro-F1 0.907, against 0.778 and 0.727 for RecoBundles (Table~\ref{tab:reco}). The ensemble has higher F1 on 25 of 26 bundles (all except MdLF\_R, 0.955 vs.\ 0.964) and higher Dice on all 26. The largest gaps are definitional rather than methodological. The atlas's MCP model matched no TractoInferno MCP streamlines (F1 0.00 vs.\ 0.99), and most TractoInferno PYT streamlines are assigned to the atlas's PPT rather than its CST (CST F1 0.42 left, 0.35 right).
+In the shared 27-class space, the ensemble reaches accuracy 0.925 and macro-F1 0.907, against 0.778 and 0.727 for RecoBundles (Table~\ref{tab:reco}). The ensemble has higher F1 on 25 of 26 bundles (all except MdLF\_R, 0.955 vs.\ 0.964) and higher Dice on all 26. The largest gaps are definitional: the atlas's MCP model matched no TractoInferno MCP streamlines (F1 0.00), and most TractoInferno PYT streamlines go to the atlas's PPT rather than its CST.
 
 \begin{table}[t]
 \centering
 \caption{Per-bundle F1 and voxel Dice in the shared 27-class label space (28 test subjects, 1,727,966 streamlines). Ens.\ = our ensemble; RB = RecoBundles. Bundle names follow the HCP842 atlas. ``Other'' F1: 0.982 (Ens.) vs.\ 0.792 (RB).}
 \label{tab:reco}
-\scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
 \begin{tabular}{lcccc}
 \hline
  & \multicolumn{2}{c}{F1} & \multicolumn{2}{c}{Dice} \\
@@ -226,56 +232,27 @@ RecoBundles & 0.778 & 0.727 \\
 
 \subsection{Data scaling}
 
-To test whether more training data would help, we retrained one member (seed 0) on the first 10 and 20 of our 40 training subjects (Table~\ref{tab:crossing}, right). The gain per doubling falls from $+0.010$ to $+0.003$, so the full 198-subject set would likely add a few thousandths, within the 0.914--0.918 spread across seeds. Validation F1 also plateaus within about five epochs.
+To test whether more data would help, we retrained seed 0 on the first 10 and 20 of our 40 training subjects. Best validation macro-F1 is 0.900, 0.910 and 0.914 for 10, 20 and 40 subjects: the gain per doubling falls from $+0.010$ to $+0.004$, so the full 198-subject set would likely add a few thousandths, comparable to the 0.914--0.918 spread of the five seeds trained on all 40 subjects. Validation F1 also plateaus within about five epochs.
 
-\begin{table}[t]
-\centering
-\caption{Left: mean voxel entropy by number of fiber populations (fODF peaks above 25\% of the largest), pooled over 28 test subjects. Right: best validation macro-F1 of one member (seed 0) by number of training subjects.}
-\label{tab:crossing}
-\begin{minipage}[t]{0.48\textwidth}
-\centering
-\begin{tabular}{ccc}
-\hline
-Fiber populations & Voxels & Mean entropy \\
-\hline
-1  & 3.46M & 0.671 \\
-2  & 1.91M & 0.661 \\
-3+ & 0.62M & 0.648 \\
-\hline
-\end{tabular}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.48\textwidth}
-\centering
-\begin{tabular}{ccc}
-\hline
-Training subjects & Val.\ macro-F1 & Gain \\
-\hline
-10 & 0.900 & -- \\
-20 & 0.910 & $+0.010$ \\
-40 & 0.913 & $+0.003$ \\
-\hline
-\end{tabular}
-\end{minipage}
-\end{table}
 
 %% ---------------------------------------------------------------------------
 \section{Discussion}
 \label{sec:discussion}
 
-\textbf{The ensemble is uncertain where the labels are ambiguous.} Uncertainty did not follow the difficulty of the diffusion signal but the structure of the annotation. PYT, FPT and POPT run side by side through the internal capsule and cerebral peduncle; the callosal segments are cut from one continuous fan of fibers according to cortical target. In both cases a streamline near a boundary has no geometric feature that settles its label, so members trained from different seeds draw the boundary in slightly different places, and all of them hedge. This is arguably the most useful information the uncertainty conveys: it marks streamlines near a definitional border, which is where tract-specific analyses are most sensitive to segmentation choices and where human experts also disagree~\cite{schilling2021dissection}.
+\textbf{The ensemble is uncertain where the labels are ambiguous.} Uncertainty followed the annotation, not the diffusion signal. PYT, FPT and POPT run side by side through the internal capsule; the callosal segments are cut from one continuous fan of fibers by cortical target. A streamline near such a boundary has no geometric feature that settles its label, so every member hedges. The uncertainty thus marks streamlines near a definitional border, where analyses are most sensitive to segmentation choices and where experts also disagree~\cite{schilling2021dissection}.
 
-\textbf{Why crossing fibers did not matter.} The model never observes the diffusion signal. It sees only streamline geometry, after tractography has already resolved each crossing into a single path. A crossing voxel is hard for tractography, but not necessarily for classifying the streamlines that pass through it. The hypothesis would be better tested with a model that also receives local fODF features along the streamline.
+\textbf{Why crossing fibers did not matter.} The model sees only streamline geometry, after tractography has resolved each crossing into a single path. A crossing is hard for tractography, not necessarily for classifying the streamlines through it. Local fODF features as input would test the hypothesis better.
 
-\textbf{The ensemble's value is its uncertainty, not its accuracy.} The members mostly agree, so averaging adds little accuracy. Plain entropy is the best error detector, while the two scores that isolate disagreement between members (mutual information and vote disagreement) are weaker. This is consistent with the errors being driven mainly by label ambiguity, which every member sees in the same way, rather than by model uncertainty. A natural next step is to test whether a single member's softmax entropy is nearly as informative, which would remove the need for an ensemble for this purpose; Monte Carlo dropout~\cite{gal2016dropout} is a cheaper alternative worth comparing. The data-scaling result agrees: more examples of the same ambiguous labels do not resolve them.
+\textbf{The ensemble adds little over one network.} Averaging adds no accuracy and only about 0.005 AUROC in error detection, and the scores that isolate member disagreement are the weakest. Both fit errors driven by label ambiguity, which every member sees the same way, rather than by model uncertainty, which ensembles capture; so does the data-scaling result. Here one network's softmax suffices; ensembles or Monte Carlo dropout~\cite{gal2016dropout} may matter more under distribution shift, which we did not test.
 
-\textbf{Limitations.} First, the RecoBundles comparison favors our model, which learned TractoInferno's bundle definitions, whereas RecoBundles uses those of HCP842. The shared label space aligns names but not definitions (PYT$\to$CST is an approximation), and the MCP and CST gaps in particular are mostly disagreements between atlases. A fair comparison would rebuild the RecoBundles atlas from TractoInferno training bundles. Second, the ``other'' class is defined by an 8\,mm MDF rule, so the model may learn the rule rather than anatomical implausibility, and its 0.98 F1 should not be read as a real-world false-positive rate; real tractograms also contain spurious streamlines that pass close to true bundles. Third, we trained on 40 of 198 available training subjects (shown above to matter little) and evaluated on a single dataset and tractography pipeline; generalization to other acquisitions and tracking algorithms is untested. Finally, label smoothing leaves the ensemble under-confident; temperature scaling on the validation set~\cite{guo2017calibration}, or retraining without smoothing, should correct this cheaply.
+\textbf{Limitations.} First, the RecoBundles comparison favors our model, which learned TractoInferno's bundle definitions, whereas RecoBundles uses those of HCP842. The shared space aligns names, not definitions, so the MCP and CST gaps are mostly disagreements between atlases; a fair comparison would build the atlas from TractoInferno training bundles. Second, the ``other'' class is defined by an 8\,mm MDF rule, so its 0.98 F1 is not a real-world false-positive rate: real tractograms also contain spurious streamlines close to true bundles. Third, we used 40 of 198 training subjects and one dataset and tracking pipeline; generalization is untested. We know of no published classifier evaluated on TractoInferno's 30 bundles with a reject class; methods such as TractCloud~\cite{xue2023tractcloud} use other data and parcellations, so their scores are not comparable. Finally, the ensemble is under-confident; temperature scaling~\cite{guo2017calibration} should correct this cheaply.
 
-\textbf{Software and reproducibility.} All code is released as \texttt{tractwise} (\url{https://github.com/jonathanrppittman/tractwise}), a standard \texttt{pyproject.toml} package installable with \texttt{pip}. One seeded, YAML-configured command-line interface runs every stage from download through training, evaluation, figures and a headless FURY animation. Twenty-four pytest tests, including flip invariance, MDF against DIPY and a synthetic end-to-end run on CPU, run in GitHub Actions on every push.
+\textbf{Software.} The \texttt{pip}-installable package \texttt{tractwise} reproduces every result through one seeded CLI, and 28 tests, including flip invariance and a synthetic end-to-end run, run in CI on every push. Code is at \url{https://github.com/jonathanrppittman/tractwise}.
 
 %% ---------------------------------------------------------------------------
 \section{Conclusion}
 
-A flip-invariant PointNet ensemble labels TractoInferno bundles with 0.89 accuracy, and its predictive entropy is a practical quality flag: rejecting the most uncertain fifth of streamlines lifts accuracy to 0.96. The uncertainty tracks the borders between bundles whose definitions overlap rather than crossing fibers, so it measures label ambiguity, not diffusion-signal difficulty. Future work will build a TractoInferno-derived RecoBundles atlas for a fair baseline, add local fODF features to retest the crossing-fiber hypothesis, and replace label smoothing with temperature scaling.
+A flip-invariant PointNet ensemble labels TractoInferno bundles with 0.89 accuracy, and softmax uncertainty is a practical quality flag: rejecting the least certain fifth of streamlines lifts accuracy to 0.96, and one network does nearly as well. The uncertainty tracks overlapping bundle definitions, not crossing fibers. Future work includes a RecoBundles atlas built from TractoInferno, fODF input features and temperature scaling.
 
 \bibliographystyle{splncs04}
 \bibliography{refs}

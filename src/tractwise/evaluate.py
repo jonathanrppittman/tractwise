@@ -19,7 +19,15 @@ from tractwise.metrics import (
     per_class_prf,
 )
 
-UNCERTAINTY_KEYS = ("entropy", "mutual_info", "disagreement")
+# "max_prob" is 1 - the ensemble's top-class probability (the softmax baseline).
+UNCERTAINTY_KEYS = ("entropy", "mutual_info", "disagreement", "max_prob")
+
+
+def uncertainty_score(p: dict, key: str) -> np.ndarray:
+    """Per-streamline uncertainty from a prediction file (higher = less sure)."""
+    if key == "max_prob":
+        return 1.0 - np.asarray(p["confidence"], float)
+    return np.asarray(p[key], float)
 
 
 def auroc(score: np.ndarray, positive: np.ndarray) -> float:
@@ -121,7 +129,7 @@ def evaluate(
     results["members"] = member_acc
 
     for key in UNCERTAINTY_KEYS:
-        u = np.concatenate([p[key] for p in preds.values()]).astype(float)
+        u = np.concatenate([uncertainty_score(p, key) for p in preds.values()])
         # Rank-based deciles: equal-sized bins even when uncertainty has ties.
         rank = np.argsort(np.argsort(u, kind="stable"), kind="stable")
         bins = rank * 10 // len(u)

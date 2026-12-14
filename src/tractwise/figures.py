@@ -17,7 +17,9 @@ LABELS = {
     "entropy": "Predictive entropy",
     "mutual_info": "Mutual information",
     "disagreement": "Member disagreement",
+    "max_prob": "1 − max probability",
 }
+COLORS = {"entropy": "C0", "mutual_info": "C1", "disagreement": "C2", "max_prob": "C3"}
 
 
 def upsample(points: np.ndarray, factor: int = 4) -> np.ndarray:
@@ -61,13 +63,15 @@ def fig_reliability(preds, out: Path) -> None:
     pred = np.concatenate([p["pred"] for p in preds.values()])
     conf = np.concatenate([p["confidence"] for p in preds.values()]).astype(float)
     centers, acc, mean_conf, count = reliability_curve(conf, pred == y)
-    fig, ax = plt.subplots(figsize=(4.5, 4.5))
-    ax.plot([0, 1], [0, 1], "--", color="0.6", lw=1, label="Perfect calibration")
-    ax.bar(centers, acc, width=1 / 15, edgecolor="k", lw=0.5, alpha=0.8,
+    fig, ax = plt.subplots(figsize=(2.2, 2.2))
+    ax.plot([0, 1], [0, 1], "--", color="0.5", lw=0.8, label="Perfect")
+    ax.bar(centers, acc, width=1 / 15, edgecolor="k", lw=0.4, alpha=0.8,
            label="Ensemble")  # fmt: skip
-    ax.set(xlabel="Confidence", ylabel="Accuracy", xlim=(0, 1), ylim=(0, 1),
-           title="Reliability diagram (test set)")  # fmt: skip
-    ax.legend(loc="upper left", frameon=False)
+    ax.set_xlabel("Confidence", fontsize=8)
+    ax.set_ylabel("Accuracy", fontsize=8)
+    ax.set(xlim=(0, 1), ylim=(0, 1), xticks=[0, 0.5, 1], yticks=[0, 0.5, 1])
+    ax.tick_params(labelsize=7)
+    ax.legend(loc="upper left", frameon=False, fontsize=7)
     fig.tight_layout()
     fig.savefig(out, dpi=200)
     plt.close(fig)
@@ -77,19 +81,19 @@ def fig_uncertainty_vs_error(metrics: dict, out: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for key, u in metrics["uncertainty"].items():
         frac, acc = zip(*u["rejection_curve"], strict=True)
-        axes[0].plot(np.array(frac) * 100, acc, marker="o", ms=3,
+        axes[0].plot(np.array(frac) * 100, acc, marker="o", ms=3, color=COLORS[key],
                      label=f"{LABELS[key]} (AUROC {u['error_auroc']:.2f})")  # fmt: skip
-        axes[1].plot(range(1, 11), np.array(u["error_rate_by_decile"]) * 100,
-                     marker="o", ms=3, label=LABELS[key])  # fmt: skip
+        if key != "disagreement":  # 6 distinct values: deciles are mostly ties
+            axes[1].plot(range(1, 11), np.array(u["error_rate_by_decile"]) * 100,
+                         marker="o", ms=3, color=COLORS[key],
+                         label=LABELS[key])  # fmt: skip
     axes[0].set(
         xlabel="Most-uncertain streamlines removed (%)",
         ylabel="Accuracy on the rest",
-        title="Accuracy vs. rejection",
     )
     axes[1].set(
         xlabel="Uncertainty decile (1 = most certain)",
         ylabel="Error rate (%)",
-        title="Errors concentrate where uncertain",
     )
     for ax in axes:
         ax.legend(frameon=False, fontsize=8)
@@ -130,8 +134,6 @@ def fig_uncertainty_map(p, sub_dir: Path, out: Path, key: str = "entropy") -> No
     cb = fig.colorbar(im, ax=axes, fraction=0.025, pad=0.01)
     cb.set_label(f"Mean {LABELS[key].lower()} of streamlines", color="white")
     cb.ax.tick_params(colors="white")
-    fig.suptitle(f"{sub_dir.name}: where the ensemble is uncertain",
-                 color="white")  # fmt: skip
     fig.savefig(out, dpi=200, facecolor="black", bbox_inches="tight")
     plt.close(fig)
 
