@@ -2,6 +2,7 @@
 
 import json
 import math
+import random
 import time
 from pathlib import Path
 
@@ -31,9 +32,18 @@ def build_model(cfg: dict) -> PointNetClassifier:
 
 
 def seed_everything(seed: int) -> torch.Generator:
+    random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
     return torch.Generator(device="cpu").manual_seed(seed)
+
+
+def num_steps(n: int, batch_size: int) -> int:
+    """Batches per epoch, dropping a trailing batch of one (BatchNorm needs >1)."""
+    steps, rest = divmod(n, batch_size)
+    return steps + (rest > 1)
 
 
 def augment(points: torch.Tensor, aug: dict, gen: torch.Generator) -> torch.Tensor:
@@ -86,23 +96,31 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     weights = 1.0 / np.maximum(counts, 1) ** cfg["class_weight_power"]
     weights = torch.as_tensor(weights / weights[counts > 0].mean(), device=device)
     print(f"train {len(y_train)} / val {len(val_data['labels'])} streamlines")
+    cache_cfg_file = Path(cfg["cache"]) / "config.json"
+    cache_cfg = (
+        json.loads(cache_cfg_file.read_text()) if cache_cfg_file.exists() else None
+    )
 
-    # Fixed subset of one validation subject, predicted after every epoch.
-    dump_mask = val_data["subject"] == 0
+    # Fixed subset of one subject of the dump split, predicted after every epoch.
+    dump_split = cfg["epoch_dump"]["split"]
+    dump_data = (
+        val_data if dump_split == "validset" else load_split(cfg["cache"], dump_split)
+    )
+    dump_mask = dump_data["subject"] == 0
     dump_idx = np.flatnonzero(dump_mask)[: cfg["epoch_dump"]["max_streamlines"]]
     np.savez(
         out_dir / "epoch_dump_inputs.npz",
-        points=val_data["points"][dump_idx],
-        labels=val_data["labels"][dump_idx],
-        center=val_data["centers"][0],
-        subject=val_data["subjects"][0],
+        points=dump_data["points"][dump_idx],
+        labels=dump_data["labels"][dump_idx],
+        center=dump_data["centers"][0],
+        subject=dump_data["subjects"][0],
     )
 
     model = build_model(cfg).to(device)
     opt = torch.optim.AdamW(
         model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"]
     )
-    steps_per_epoch = math.ceil(len(y_train) / cfg["batch_size"])
+    steps_per_epoch = num_steps(len(y_train), cfg["batch_size"])
     sched = torch.optim.lr_scheduler.OneCycleLR(
         opt, max_lr=cfg["lr"], total_steps=cfg["epochs"] * steps_per_epoch
     )
@@ -134,7 +152,11 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
         val_pred = val_logits.argmax(1).cpu().numpy()
         val_f1 = macro_f1(val_data["labels"], val_pred, NUM_CLASSES)
         val_acc = float((val_pred == val_data["labels"]).mean())
-        dump_probs = val_logits[dump_idx].softmax(1).cpu().numpy()
+        if dump_split == "validset":
+            dump_logits = val_logits[dump_idx]
+        else:
+            dump_logits = predict_logits(model, dump_data["points"][dump_idx], device)
+        dump_probs = dump_logits.softmax(1).cpu().numpy()
         np.save(out_dir / f"epoch_dump_{epoch:03d}.npy", dump_probs.astype(np.float16))
 
         rec = {
@@ -148,7 +170,12 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
         for key in ("train_loss", "val_macro_f1", "val_acc"):
             writer.add_scalar(key, rec[key], epoch)
         print(json.dumps(rec), flush=True)
-        state = {"model": model.state_dict(), "config": cfg, "epoch": epoch}
+        state = {
+            "model": model.state_dict(),
+            "config": cfg,
+            "cache_config": cache_cfg,
+            "epoch": epoch,
+        }
         torch.save(state, out_dir / "last.pt")
         if val_f1 > best:
             best = val_f1
@@ -159,8 +186,11 @@ def train(cfg: dict, out_dir: Path, device: str = "cuda") -> dict:
     return {"best_val_macro_f1": best, "out_dir": str(out_dir)}
 
 
-def load_model(path: Path, device) -> PointNetClassifier:
-    state = torch.load(path, map_location=device, weights_only=False)
+def load_state(path: Path, device) -> dict:
+    return torch.load(path, map_location=device, weights_only=False)
+
+
+def model_from_state(state: dict, device) -> PointNetClassifier:
     model = build_model(state["config"]).to(device)
     model.load_state_dict(state["model"])
     return model.eval()

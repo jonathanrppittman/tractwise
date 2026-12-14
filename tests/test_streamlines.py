@@ -1,6 +1,6 @@
 import numpy as np
 
-from tractwise.data.other import peaks_to_pam
+from tractwise.data.other import peaks_to_pam, select_other
 from tractwise.data.streamlines import mdf_min, resample
 
 
@@ -28,3 +28,14 @@ def test_peaks_to_pam_marks_empty_voxels():
     assert pam.peak_indices[0, 0, 0, 0] >= 0
     assert (pam.peak_indices[1, 1, 1] == -1).all()
     np.testing.assert_allclose(pam.peak_values[0, 0, 0, 0], 2.0)
+
+
+def test_select_other_keeps_far_and_handles_no_bundles():
+    near = np.array([[0, 0, 0], [20, 0, 0]], float)
+    far = near + [0, 50, 0]
+    bundles = {"AF_L": [near + [0, 1, 0]]}
+    kept, dist = select_other([near, far], bundles, device="cpu")
+    assert len(kept) == 1 and np.array_equal(kept[0], far)
+    assert dist[0] > 8.0
+    kept, dist = select_other([near, far], {}, device="cpu")
+    assert len(kept) == 2 and np.isinf(dist).all()

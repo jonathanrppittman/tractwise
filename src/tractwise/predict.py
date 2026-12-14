@@ -10,12 +10,13 @@ Output: ``<out>/<subject>.npz`` with keys
 so any renderer or analysis can consume predictions without touching models.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from tractwise.train import load_model, predict_logits
+from tractwise.train import load_state, model_from_state, predict_logits
 from tractwise.uncertainty import ensemble_uncertainty
 
 
@@ -27,11 +28,36 @@ def find_members(runs_dir: Path) -> list[Path]:
     return members
 
 
+def check_members(states: list[dict], cache_dir: Path) -> None:
+    """Members must share a training config apart from the seed, and must have
+    been trained on streamlines with as many points as ``cache_dir`` holds.
+    """
+    configs = [{k: v for k, v in s["config"].items() if k != "seed"} for s in states]
+    for cfg in configs[1:]:
+        diff = sorted(k for k in configs[0].keys() | cfg.keys()
+                      if configs[0].get(k) != cfg.get(k))  # fmt: skip
+        if diff:
+            raise ValueError(f"ensemble members differ in config keys {diff}")
+    cache_file = Path(cache_dir) / "config.json"
+    if not cache_file.exists():
+        return
+    n_points = json.loads(cache_file.read_text())["n_points"]
+    for s in states:
+        trained = (s.get("cache_config") or {}).get("n_points")
+        if trained is not None and trained != n_points:
+            raise ValueError(
+                f"member trained on {trained}-point streamlines, but {cache_dir} "
+                f"has {n_points}"
+            )
+
+
 def predict_split(
     cache_dir: Path, split: str, runs_dir: Path, out_dir: Path, device: str = "cuda"
 ) -> None:
     device = torch.device(device if torch.cuda.is_available() else "cpu")
-    models = [load_model(p, device) for p in find_members(runs_dir)]
+    states = [load_state(p, device) for p in find_members(runs_dir)]
+    check_members(states, cache_dir)
+    models = [model_from_state(s, device) for s in states]
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in sorted((Path(cache_dir) / split).glob("sub-*.npz")):
